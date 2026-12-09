@@ -8,11 +8,16 @@ import {donation} from './donations.js'
 import {cities,categories,read,prepare,submit,remote,address,u32,str} from './stellar.js'
 
 const config=JSON.parse(readFileSync(new URL('./testnet.json',import.meta.url)))
+const items=JSON.parse(readFileSync(new URL('./items-testnet.json',import.meta.url)))
 const contract=new Contract(config.contract)
+const itemContract=new Contract(items.contract)
 const path=process.env.DATABASE_PATH || 'data/navidad.sqlite'
 mkdirSync(dirname(path),{recursive:true})
 const db=new DatabaseSync(path)
-const list=eventFeed(db,config)
+const feeds=[eventFeed(db,config),eventFeed(db,items)]
+async function list(){
+  return (await Promise.all(feeds.map(load=>load()))).flat().sort((a,b)=>b.created.localeCompare(a.created)||b.id-a.id)
+}
 const files=['index.html','app.js','wallet.js','style.css','logo.png','anton.woff2']
 const assets=new Map(files.map(file=>['/'+file,readFileSync(new URL('./public/'+file,import.meta.url))]))
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.png':'image/png','.woff2':'font/woff2'}
@@ -34,7 +39,8 @@ function operation(input){
   const pub=address(wallet(input.wallet))
   if(input.action==='record'){
     const d=donation(input)
-    return contract.call('record',pub,u32(cities.indexOf(d.city)),u32(categories.indexOf(d.category)),u32(d.units),str(d.name||''),str(d.description))
+    const target=categories.indexOf(d.category)>=3?itemContract:contract
+    return target.call('record',pub,u32(cities.indexOf(d.city)),u32(categories.indexOf(d.category)),u32(d.units),str(d.name||''),str(d.description))
   }
   const target=address(wallet(input.organizer))
   if(input.action==='revoke')return contract.call('revoke',target)
@@ -81,7 +87,11 @@ createServer(async(req,res)=>{
       const ops=tx.operations
       if(ops.length!==1 || ops[0].type!=='invokeHostFunction' || ops[0].func.switch().name!=='hostFunctionTypeInvokeContract')throw Error('Invocación inválida.')
       const call=ops[0].func.invokeContract()
-      if(!call.contractAddress().toXDR().equals(contract.address().toScAddress().toXDR()) || !['record','grant','revoke'].includes(call.functionName().toString()))throw Error('Contrato o función inválidos.')
+      const method=call.functionName().toString()
+      const destination=call.contractAddress().toXDR('base64')
+      const allowed=destination===contract.address().toScAddress().toXDR('base64')?['record','grant','revoke']:
+        destination===itemContract.address().toScAddress().toXDR('base64')?['record']:[]
+      if(!allowed.includes(method))throw Error('Contrato o función inválidos.')
       return json(200,{hash:await submit(signed)})
     }
     return json(404,{error:'Ruta no encontrada.'})

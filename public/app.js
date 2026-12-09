@@ -1,4 +1,4 @@
-import {requestAccess,signTransaction,getNetwork} from './wallet.js'
+import {requestAccess,signTransaction,getNetwork,getAddress,isAllowed} from './wallet.js'
 const $ = selector => document.querySelector(selector)
 const form = $('#form')
 const modal = $('#modal')
@@ -15,11 +15,14 @@ let version = 0
 function render() {
   if (!entries) return
   const visible = entries.filter(item => !city || item.city === city)
-  const totals = {Dinero:0,Juguetes:0,Ropa:0}
+  const totals = {Dinero:0,Juguetes:0,Ropa:0,Frazadas:0,Alimentos:0,'Otros artículos':0}
   for (const item of visible) totals[item.category] += item.units
   $('#cash').textContent = 'Bs ' + format.format(totals.Dinero / 100)
   $('#toys').textContent = format.format(totals.Juguetes)
   $('#clothes').textContent = format.format(totals.Ropa)
+  $('#blankets').textContent=format.format(totals.Frazadas)
+  $('#food').textContent=format.format(totals.Alimentos)
+  $('#other').textContent=format.format(totals['Otros artículos'])
   $('#count').textContent = visible.length + (visible.length === 1 ? ' aporte' : ' aportes')
   $('#status').textContent = visible.length ? '' : 'Todavía no se registraron aportes' + (city ? ' en '+city : '') + '.'
   $('#list').replaceChildren(...visible.map(item => {
@@ -27,7 +30,7 @@ function render() {
     const title = document.createElement('strong')
     title.textContent = item.name || 'Anónimo'
     const amount = document.createElement('b')
-    amount.textContent = item.category === 'Dinero' ? 'Bs ' + format.format(item.units / 100) : format.format(item.units) + (item.category === 'Ropa' ? ' prendas' : ' juguetes')
+    amount.textContent = item.category === 'Dinero' ? 'Bs ' + format.format(item.units / 100) : item.category+' · '+format.format(item.units)+' '+(item.units===1?'unidad':'unidades')
     const detail = document.createElement('small')
     detail.textContent = [item.city,date.format(new Date(item.created)),item.description].filter(Boolean).join(' · ') + ' · '
     if (item.hash) {
@@ -68,6 +71,7 @@ function updateFields() {
   Object.assign(fields.quantity,{step:money?'0.01':'1',min:money?'0.01':'1',max:money?'9999999.99':'9999999'})
   $('#units').textContent = money ? 'Monto en bolivianos' : 'Cantidad de unidades'
   $('#detail').textContent = money ? 'Detalle (opcional y público)' : 'Descripción pública de lo recibido'
+  fields.description.placeholder = ({Frazadas:'Ej. frazadas de dos plazas',Alimentos:'Ej. bolsas de arroz de 1 kg','Otros artículos':'Ej. kits de higiene'})[fields.category.value] || ''
   fields.description.required = !money
   fields.name.disabled = fields.anonymous.checked
   fields.name.required = !fields.anonymous.checked
@@ -76,7 +80,7 @@ function updateFields() {
 }
 fields.category.onchange = fields.anonymous.onchange = updateFields
 const network='Test SDF Network ; September 2015'
-const note=text=>{$('#feedback').textContent=text}
+const note=text=>{for(const id of ['#feedback','#admin-feedback'])$(id).textContent=text}
 async function api(path,data){
   const response=await fetch('/api/'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})
   const result=await response.json()
@@ -88,23 +92,47 @@ function controls(){
   $('#entry').disabled=waiting||!(role?.owner||role?.city)
   fields.city.disabled=Boolean(role?.city)
   if(role?.city)fields.city.value=role.city
-  $('#admin').hidden=!role?.owner
+  $('#manage').hidden=!role?.owner
+  $('#connect').hidden=Boolean(wallet)
+  $('#open').hidden=!(role?.city||role?.owner)
+  $('#connected').hidden=!wallet
+  $('#connected').textContent=wallet?(wallet.slice(0,5)+'…'+wallet.slice(-4)):''
+  $('#connected').title=wallet||''
+  if(!role?.owner && $('#management').open)$('#management').close()
   for(const button of $('#admin').querySelectorAll('button'))button.disabled=waiting
 }
 $('#open').onclick=()=>modal.showModal()
 $('#close').onclick=()=>modal.close()
-$('#connect').onclick=async()=>{
+$('#manage').onclick=()=>{if(role?.owner)$('#management').showModal()}
+$('#close-admin').onclick=()=>$('#management').close()
+let connecting=false
+async function connect(prompt){
+  if(connecting)return
+  connecting=true
+  $('#connect').disabled=true
   try{
-    wallet=null;role=null;controls()
-    const result=await requestAccess()
+    if(!prompt && !(await isAllowed()).isAllowed){
+      wallet=null;role=null
+      $('#role').textContent='Conecta la wallet que registró el equipo en Stellar Testnet.'
+      return
+    }
+    const result=prompt?await requestAccess():await getAddress()
     if(result.error||!result.address)throw Error('Abre esta app con Freighter instalado y autoriza la conexión.')
-    if((await getNetwork()).networkPassphrase!==network)throw Error('Selecciona Testnet en Freighter y vuelve a conectar.')
-    wallet=result.address
-    role=await api('role?wallet='+encodeURIComponent(wallet))
+    if((await getNetwork()).networkPassphrase!==network)throw Error('Selecciona Testnet en Freighter.')
+    const next=await api('role?wallet='+encodeURIComponent(result.address))
+    wallet=result.address; role=next
+    $('#connection-error').hidden=Boolean(role.owner||role.city)
+    $('#connection-error').textContent='Wallet conectada sin permiso para registrar aportes.'
     $('#role').textContent=(role.owner?'Owner · Todas las ciudades':role.city?'Organizador · '+role.city:'Wallet sin permiso para registrar')+' · '+wallet
-    controls()
-  }catch(error){$('#role').textContent=error.message}
+  }catch(error){
+    wallet=null;role=null
+    $('#role').textContent=error.message
+    if(prompt){$('#connection-error').textContent=error.message;$('#connection-error').hidden=false}
+  }finally{connecting=false;$('#connect').disabled=false;controls()}
 }
+$('#connect').onclick=()=>connect(true)
+window.addEventListener('focus',()=>{if(!busy)connect(false)})
+connect(false)
 async function checkPending(){
   const raw=sessionStorage.getItem('navidad-pending')
   if(!raw)return

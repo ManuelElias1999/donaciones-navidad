@@ -6,7 +6,7 @@ Registro de dinero (centavos de boliviano), juguetes y prendas en Stellar Testne
 
 Con Node.js 24+, ejecuta `npm ci` y `npm start`. Abre http://localhost:3000. Para acceso remoto usa HTTPS. El servidor necesita acceso a Horizon y RPC de Stellar Testnet y un volumen persistente para SQLite. Puedes configurar PORT y DATABASE_PATH en .env.
 
-1. En **Registrar aporte**, conecta Freighter en Testnet con una cuenta financiada.
+1. Pulsa **Conectar wallet** y conecta Freighter en Testnet con una cuenta financiada.
 2. El owner ve **Organizadores por ciudad**. Ingresa una dirección pública, elige su ciudad y firma **Autorizar wallet**. Autorizarla otra vez cambia su ciudad. **Revocar permiso** retira el acceso a futuros registros.
 3. El organizador firma cada aporte desde su wallet. El owner puede registrar en las tres ciudades. El modo anónimo guarda un nombre vacío. El nombre autorizado y el detalle son públicos en la blockchain.
 4. El tablero lee los eventos confirmados. Cada uno muestra quién donó, qué entregó, cantidad, ciudad, fecha del ledger, wallet del organizador y comprobante. Los datos anteriores al contrato siguen disponibles en el archivo histórico cuando se conserva la misma base.
@@ -38,3 +38,9 @@ cd ..
 ```
 
 El script `node scripts/deploy.js` usa OWNER_ADDRESS (dirección pública) y STELLAR_SECRET (secreto de una cuenta de despliegue financiada en Testnet) desde el entorno. Sube el WASM, inicializa el owner, verifica owner() y escribe testnet.json. La app web funciona sin ese secreto.
+
+## Artículos y organizadores
+
+El owner conecta Freighter y abre **Organizadores** en la navegación para administrar los permisos. La app recupera una conexión ya autorizada al abrirse. En **Registrar aporte** las categorías adicionales son 3 frazadas, 4 alimentos y 5 otros artículos. Indica la cantidad de unidades y describe la presentación (por ejemplo, 4 bolsas de arroz de 1 kg).
+
+El contrato adicional de [items-testnet.json](items-testnet.json) consulta el owner y los permisos por ciudad del contrato original en cada registro. El tablero reúne los eventos de ambos contratos. Para reproducir el despliegue adicional, compila con `cargo build --locked --release --target wasm32v1-none --features items` y ejecuta `node scripts/deploy.js --items` con la cuenta de despliegue financiada.

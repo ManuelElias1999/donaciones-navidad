@@ -6,29 +6,29 @@
 <link rel="icon" href="/logo.png"><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script>
 </head>
 <body>
-<header><nav class="wrap"><a class="brand" href="/"><img src="/logo.png" alt="">STELLAR BOLIVIA</a><button class="pill outline" id="open">Registrar aporte <span>↗</span></button></nav></header>
+<header><nav class="wrap"><a class="brand" href="/"><img src="/logo.png" alt="">STELLAR BOLIVIA</a><div class="actions"><button class="pill yellow" id="connect" type="button">Conectar wallet</button><span id="connected" hidden></span><button class="pill outline" id="manage" hidden>Organizadores</button><button class="pill outline" id="open" hidden>Registrar aporte</button></div></nav><p class="wrap" id="connection-error" role="status" hidden></p></header>
 <main>
 <section class="hero"><div class="wrap hero-grid"><div>
 <p class="eyebrow"><i></i> COLECTA NAVIDEÑA · 2026</p>
 <h1>NAVIDAD<br><em>SOLIDARIA.</em></h1>
-<p class="lead">Una colecta de juguetes, ropa y dinero en La Paz, Cochabamba y Santa Cruz.</p>
-<a class="pill yellow" href="#registro">Ver lo recaudado <span>↓</span></a>
+<p class="lead">Una colecta de alimentos, frazadas, ropa, juguetes y otros aportes en La Paz, Cochabamba y Santa Cruz.</p>
+<a class="pill yellow" href="#registro">Ver lo recaudado</a>
 </div>
 <div class="art" aria-hidden="true"><div class="orbit"></div><div class="orbit second"></div><div class="gift"><div class="lid"></div><div class="front"></div><div class="side"></div><div class="bow"></div></div><b class="star a">✦</b><b class="star b">✦</b><b class="star c">✧</b></div>
 </div></section>
 <section class="dashboard" id="registro"><div class="wrap">
 <p class="eyebrow">REGISTRO PÚBLICO</p><h2>LO RECAUDADO</h2>
 <div id="filters" aria-label="Filtrar por ciudad"><button aria-pressed="true">Todas las ciudades</button><button aria-pressed="false">La Paz</button><button aria-pressed="false">Cochabamba</button><button aria-pressed="false">Santa Cruz</button></div>
-<div class="stats"><article><span>Dinero recibido</span><strong id="cash">—</strong></article><article><span>Juguetes</span><strong id="toys">—</strong></article><article><span>Prendas de ropa</span><strong id="clothes">—</strong></article></div>
+<div class="stats"><article><span>Dinero recibido</span><strong id="cash">—</strong></article><article><span>Juguetes</span><strong id="toys">—</strong></article><article><span>Prendas de ropa</span><strong id="clothes">—</strong></article><article><span>Frazadas</span><strong id="blankets">—</strong></article><article><span>Alimentos</span><strong id="food">—</strong></article><article><span>Otros artículos</span><strong id="other">—</strong></article></div>
 <div class="history"><h3>Eventos de donación</h3><span id="count"></span></div><p id="status" role="status">Cargando aportes…</p><ul id="list"></ul>
 <details id="archive" hidden><summary>Registros anteriores al contrato</summary><ul id="old"></ul></details><p class="delivery">Entrega prevista para el 23 o 24 de diciembre en cada ciudad.</p></div></section>
 </main><footer><div class="wrap"><span>Stellar Bolivia</span><span>Comprobantes en Stellar Testnet</span></div></footer>
 <dialog id="modal"><form id="form"><div class="dialog-head"><h2>REGISTRAR APORTE</h2><button type="button" id="close" aria-label="Cerrar">×</button></div>
-<button class="pill yellow" type="button" id="connect">Conectar Freighter</button>
+
 <p id="role" role="status">Conecta la wallet que registró el equipo en Stellar Testnet.</p>
 <fieldset id="entry" disabled>
 <div class="pair"><label>Ciudad<select name="city"><option>La Paz</option><option>Cochabamba</option><option>Santa Cruz</option></select></label>
-<label>Tipo de aporte<select name="category"><option>Dinero</option><option>Juguetes</option><option>Ropa</option></select></label></div>
+<label>Tipo de aporte<select name="category"><option>Dinero</option><option>Juguetes</option><option>Ropa</option><option>Frazadas</option><option>Alimentos</option><option>Otros artículos</option></select></label></div>
 <label><span id="units">Monto en bolivianos</span><input name="quantity" type="number" step="0.01" min="0.01" max="9999999.99" required></label>
 <label><span id="detail">Detalle (opcional y público)</span><input name="description" maxlength="160"></label>
 <label class="check"><input type="checkbox" name="anonymous" checked> Registrar de forma anónima</label>
@@ -36,8 +36,9 @@
 <p>El nombre autorizado y el detalle quedarán públicos en la blockchain.</p>
 <button id="submit" class="pill yellow">Firmar registro</button></fieldset>
 </form>
-<form id="admin" hidden><h3>Organizadores por ciudad</h3><label>Wallet del organizador<input name="organizer" placeholder="G…" required pattern="G[A-Z2-7]{55}"></label>
+<p id="feedback" role="status"></p></dialog>
+<dialog id="management"><div class="dialog-head"><h2>ORGANIZADORES</h2><button type="button" id="close-admin" aria-label="Cerrar">×</button></div><form id="admin"><label>Wallet del organizador<input name="organizer" placeholder="G…" required pattern="G[A-Z2-7]{55}"></label>
 <label>Ciudad asignada<select name="city"><option>La Paz</option><option>Cochabamba</option><option>Santa Cruz</option></select></label>
 <button class="pill yellow" value="grant">Autorizar wallet</button> <button class="pill" value="revoke">Revocar permiso</button></form>
-<p id="feedback" role="status"></p></dialog>
+<p id="admin-feedback" role="status"></p></dialog>
 </body></html>

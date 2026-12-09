@@ -18,3 +18,10 @@ test('registra prendas con cantidad entera y nombre autorizado', () => {
   assert.equal(row.units,2)
   assert.equal(row.name,'Ana')
 })
+test('registra frazadas, alimentos y otros artículos por unidad', () => {
+  for (const category of ['Frazadas','Alimentos','Otros artículos']) {
+    const row=donation({...base,category,quantity:'3',description:'Tres unidades'})
+    assert.equal(row.category,category)
+    assert.equal(row.units,3)
+  }
+})

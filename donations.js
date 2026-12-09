@@ -1,5 +1,5 @@
 export const cities = ['La Paz', 'Cochabamba', 'Santa Cruz']
-export const categories = ['Dinero', 'Juguetes', 'Ropa']
+export const categories = ['Dinero', 'Juguetes', 'Ropa', 'Frazadas', 'Alimentos', 'Otros artículos']
 
 export function donation(input) {
   const {city, category, anonymous, quantity, description = '', name = ''} = input ?? {}

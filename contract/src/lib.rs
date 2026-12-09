@@ -26,6 +26,7 @@ pub struct Donation {
 #[contract]
 pub struct Navidad;
 
+#[cfg(not(feature = "items"))]
 #[contractimpl]
 impl Navidad {
     pub fn __constructor(env: Env, owner: Address) {
@@ -65,6 +66,32 @@ impl Navidad {
         env.events().publish((symbol_short!("revoke"), organizer), ());
     }
 
+}
+
+#[cfg(feature = "items")]
+#[contractimpl]
+impl Navidad {
+    pub fn __constructor(env: Env, registry: Address) {
+        env.storage().instance().set(&Key::Owner, &registry);
+    }
+
+    pub fn registry(env: Env) -> Address {
+        env.storage().instance().get(&Key::Owner).unwrap()
+    }
+
+    pub fn owner(env: Env) -> Address {
+        env.invoke_contract(&Self::registry(env.clone()), &symbol_short!("owner"), soroban_sdk::vec![&env])
+    }
+
+    pub fn city_of(env: Env, organizer: Address) -> Option<u32> {
+        use soroban_sdk::IntoVal;
+        env.invoke_contract(&Self::registry(env.clone()), &symbol_short!("city_of"), soroban_sdk::vec![&env, organizer.into_val(&env)])
+    }
+
+}
+
+#[contractimpl]
+impl Navidad {
     pub fn count(env: Env) -> u32 {
         env.storage().instance().get(&Key::Count).unwrap_or(0)
     }
@@ -76,7 +103,11 @@ impl Navidad {
     pub fn record(env: Env, organizer: Address, city: u32, category: u32,
                   units: u32, donor: String, detail: String) -> u32 {
         organizer.require_auth();
-        assert!(city < 3 && category < 3 && units > 0, "invalid donation");
+        assert!(city < 3 && units > 0, "invalid donation");
+        #[cfg(feature = "items")]
+        assert!((3..6).contains(&category), "invalid item category");
+        #[cfg(not(feature = "items"))]
+        assert!(category < 3, "invalid category");
         assert!(donor.len() <= 320 && detail.len() <= 640, "text too long");
         assert!(category == 0 || !detail.is_empty(), "missing detail");
         if organizer != Self::owner(env.clone()) {
@@ -92,5 +123,5 @@ impl Navidad {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "items")))]
 mod test;

@@ -2,7 +2,7 @@ import {Account, Address, Contract, Networks, TransactionBuilder, nativeToScVal,
 
 export const endpoint = 'https://soroban-testnet.stellar.org'
 export const cities = ['La Paz','Cochabamba','Santa Cruz']
-export const categories = ['Dinero','Juguetes','Ropa']
+export const categories = ['Dinero','Juguetes','Ropa', 'Frazadas', 'Alimentos', 'Otros artículos']
 export const u32 = n => nativeToScVal(n,{type:'u32'})
 export const address = value => new Address(value).toScVal()
 export const str = value => nativeToScVal(value,{type:'string'})
