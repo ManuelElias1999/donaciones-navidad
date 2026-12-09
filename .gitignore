@@ -2,3 +2,7 @@ node_modules/
 .env
 data/
 *.sqlite*
+contract/target/
+contract/test_snapshots/
+public/wallet.js
+public/wallet.js.LEGAL.txt

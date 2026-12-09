@@ -3,10 +3,18 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "build": "esbuild wallet-entry.js --bundle --platform=browser --format=esm --minify --outfile=public/wallet.js",
+    "prestart": "npm run build"
   },
-  "dependencies": { "@stellar/stellar-sdk": "13.3.0" }
+  "dependencies": {
+    "@stellar/freighter-api": "^5.0.0",
+    "@stellar/stellar-sdk": "13.3.0",
+    "esbuild": "^0.25.12"
+  }
 }

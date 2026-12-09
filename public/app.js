@@ -1,3 +1,4 @@
+import {requestAccess,signTransaction,getNetwork} from './wallet.js'
 const $ = selector => document.querySelector(selector)
 const form = $('#form')
 const modal = $('#modal')
@@ -6,7 +7,9 @@ const format = new Intl.NumberFormat('es-BO', {maximumFractionDigits:2})
 const date = new Intl.DateTimeFormat('es-BO', {timeZone:'America/La_Paz',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
 let entries = null
 let city = null
-let requestId = null
+let wallet = null
+let role = null
+let busy = false
 let version = 0
 
 function render() {
@@ -34,8 +37,10 @@ function render() {
       link.target = '_blank'
       link.rel = 'noopener noreferrer'
       detail.append(link)
-    } else detail.append('Comprobante pendiente')
-    li.append(title,amount,detail)
+    } else detail.append('Recuperado del contrato')
+    const author = document.createElement('small')
+    author.textContent = 'Registrado por '+item.organizer
+    li.append(title,amount,detail,author)
     return li
   }))
 }
@@ -70,33 +75,88 @@ function updateFields() {
   if (fields.anonymous.checked) fields.name.value = ''
 }
 fields.category.onchange = fields.anonymous.onchange = updateFields
-$('#open').onclick = () => {modal.showModal();$('#token').focus()}
-$('#close').onclick = () => modal.close()
-form.addEventListener('input', event => {
-  if (event.target !== $('#token')) requestId = null
-  $('#feedback').textContent = ''
-})
-form.onsubmit = async event => {
-  event.preventDefault()
-  requestId ||= crypto.randomUUID()
-  const data = {...Object.fromEntries(new FormData(form)), id:requestId, anonymous:fields.anonymous.checked}
-  $('#submit').disabled = true
-  $('#feedback').textContent = 'Guardando…'
-  try {
-    const response = await fetch('/api/donations',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+$('#token').value},body:JSON.stringify(data)})
-    const result = await response.json()
-    if (!response.ok) throw Error(result.error)
-    const token = $('#token').value
-    const lastCity = fields.city.value
-    form.reset()
-    fields.city.value = lastCity
-    $('#token').value = token
-    requestId = null
-    updateFields()
-    $('#feedback').textContent = 'Aporte guardado. Puedes registrar otro o cerrar esta ventana.'
-    await refresh()
-  } catch (error) {$('#feedback').textContent = error.message === 'Failed to fetch' ? 'Se perdió la conexión. Reintenta para confirmar el mismo aporte.' : error.message}
-  finally {$('#submit').disabled = false}
+const network='Test SDF Network ; September 2015'
+const note=text=>{$('#feedback').textContent=text}
+async function api(path,data){
+  const response=await fetch('/api/'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})
+  const result=await response.json()
+  if(!response.ok)throw Error(result.error||'Error de conexión.')
+  return result
 }
+function controls(){
+  const waiting=busy||Boolean(sessionStorage.getItem('navidad-pending'))
+  $('#entry').disabled=waiting||!(role?.owner||role?.city)
+  fields.city.disabled=Boolean(role?.city)
+  if(role?.city)fields.city.value=role.city
+  $('#admin').hidden=!role?.owner
+  for(const button of $('#admin').querySelectorAll('button'))button.disabled=waiting
+}
+$('#open').onclick=()=>modal.showModal()
+$('#close').onclick=()=>modal.close()
+$('#connect').onclick=async()=>{
+  try{
+    wallet=null;role=null;controls()
+    const result=await requestAccess()
+    if(result.error||!result.address)throw Error('Abre esta app con Freighter instalado y autoriza la conexión.')
+    if((await getNetwork()).networkPassphrase!==network)throw Error('Selecciona Testnet en Freighter y vuelve a conectar.')
+    wallet=result.address
+    role=await api('role?wallet='+encodeURIComponent(wallet))
+    $('#role').textContent=(role.owner?'Owner · Todas las ciudades':role.city?'Organizador · '+role.city:'Wallet sin permiso para registrar')+' · '+wallet
+    controls()
+  }catch(error){$('#role').textContent=error.message}
+}
+async function checkPending(){
+  const raw=sessionStorage.getItem('navidad-pending')
+  if(!raw)return
+  const pending=JSON.parse(raw)
+  try{
+    const result=await api('status?hash='+pending.hash)
+    if(result.status==='SUCCESS'||result.status==='FAILED'){
+      sessionStorage.removeItem('navidad-pending')
+      note(result.status==='SUCCESS'?'Transacción confirmada en Stellar Testnet.':'La transacción falló. Puedes volver a intentarlo.')
+      if(result.status==='SUCCESS' && pending.action==='record'){form.reset();updateFields()}
+      controls()
+      await refresh()
+    }else if(result.status==='NOT_FOUND' && Date.now()>pending.expires+60000){
+      sessionStorage.removeItem('navidad-pending');controls()
+      note('La firma expiró sin confirmación. Revisa los eventos antes de volver a registrar.')
+    }else note('Esperando confirmación de Stellar Testnet…')
+  }catch{note('Esperando conexión para verificar la transacción.')}
+}
+async function sign(data){
+  if(busy||sessionStorage.getItem('navidad-pending'))return
+  busy=true;controls()
+  try{
+    const plan=await api('prepare',{...data,wallet})
+    note('Confirma la operación en Freighter.')
+    const result=await signTransaction(plan.xdr,{networkPassphrase:network,address:wallet})
+    if(result.error||!result.signedTxXdr)throw Error('La wallet no firmó la operación.')
+    sessionStorage.setItem('navidad-pending',JSON.stringify({hash:plan.hash,action:data.action,expires:Date.now()+180000}))
+    await api('submit',{signed:result.signedTxXdr})
+    note('Transacción enviada. Esperando confirmación…')
+  }catch(error){note(error.message)}
+  finally{busy=false;controls()}
+}
+form.onsubmit=async event=>{
+  event.preventDefault()
+  await sign({...Object.fromEntries(new FormData(form)),city:fields.city.value,anonymous:fields.anonymous.checked,action:'record'})
+}
+$('#admin').onsubmit=async event=>{
+  event.preventDefault()
+  await sign({...Object.fromEntries(new FormData(event.target)),action:event.submitter.value})
+}
+async function archive(){
+  const rows=await api('archive')
+  for(const row of rows){
+    const item=document.createElement('li')
+    item.textContent=[row.name||'Anónimo',row.city,row.category==='Dinero'?'Bs '+format.format(row.units/100):row.units+' · '+row.category,row.description,date.format(new Date(row.created))].filter(Boolean).join(' · ')
+    $('#old').append(item)
+  }
+  $('#archive').hidden=!rows.length
+}
+archive().catch(()=>{})
+controls()
+checkPending()
 refresh()
+setInterval(checkPending,5500)
 setInterval(refresh,15000)

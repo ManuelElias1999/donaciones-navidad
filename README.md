@@ -1,40 +1,40 @@
 # Navidad solidaria · Stellar Bolivia
 
-Registro de donaciones presenciales de dinero (BOB), juguetes y ropa en La Paz, Cochabamba y Santa Cruz. El tablero público permite filtrar por ciudad y abrir el comprobante de cada aporte confirmado. Las personas pueden donar de forma anónima o autorizar la publicación de su nombre.
+Registro de dinero (centavos de boliviano), juguetes y prendas en Stellar Testnet. El público consulta el tablero sin conectar una wallet.
 
-## Iniciar
+## Probar la app
 
-Requiere Node.js 24, npm y almacenamiento persistente para SQLite.
+Con Node.js 24+, ejecuta `npm ci` y `npm start`. Abre http://localhost:3000. Para acceso remoto usa HTTPS. El servidor necesita acceso a Horizon y RPC de Stellar Testnet y un volumen persistente para SQLite. Puedes configurar PORT y DATABASE_PATH en .env.
+
+1. En **Registrar aporte**, conecta Freighter en Testnet con una cuenta financiada.
+2. El owner ve **Organizadores por ciudad**. Ingresa una dirección pública, elige su ciudad y firma **Autorizar wallet**. Autorizarla otra vez cambia su ciudad. **Revocar permiso** retira el acceso a futuros registros.
+3. El organizador firma cada aporte desde su wallet. El owner puede registrar en las tres ciudades. El modo anónimo guarda un nombre vacío. El nombre autorizado y el detalle son públicos en la blockchain.
+4. El tablero lee los eventos confirmados. Cada uno muestra quién donó, qué entregó, cantidad, ciudad, fecha del ledger, wallet del organizador y comprobante. Los datos anteriores al contrato siguen disponibles en el archivo histórico cuando se conserva la misma base.
+
+## Contrato
+
+[Ver contrato en Stellar Expert](https://stellar.expert/explorer/testnet/contract/CBMAMSYQOW3E2MWTZLY7P4OANOD26ZB4XUNLWJTK7NUP74MMSV4MBA3W). La configuración pública está en testnet.json.
+
+| Función | Acceso y finalidad |
+| --- | --- |
+| owner, city_of, count, get | Consultas públicas |
+| grant(organizer, city), revoke(organizer) | Firma del owner |
+| record(organizer, city, category, units, donor, detail) | Firma del organizador autorizado para la ciudad o del owner |
+| propose_owner(next), accept_owner() | Transferencia en dos pasos, con firma del owner y después del sucesor |
+
+Ciudades 0 La Paz, 1 Cochabamba, 2 Santa Cruz. Categorías 0 dinero, 1 juguetes, 2 ropa. Cada registro recibe una ID secuencial y el timestamp del ledger. El evento tiene los topics donation y ciudad. Su valor contiene el mismo registro que get(id). Grant y revoke emiten sus propios eventos.
+
+SQLite indexa los eventos por contrato. Después de una interrupción mayor que la retención del RPC, el indexador recupera registros desde el almacenamiento persistente. Esos registros pueden carecer del enlace a la transacción. Conserva copias del índice. En Stellar debes mantener el TTL de la instancia y restaurar entradas archivadas cuando corresponda. Un reset de Testnet requiere otro despliegue.
+
+## Verificar y desplegar otra instancia
 
 ```sh
-npm ci
-cp .env.example .env
 npm test
-npm start
+cd contract
+cargo test --locked
+rustup target add wasm32v1-none
+cargo build --locked --release --target wasm32v1-none
+cd ..
 ```
 
-Abre http://localhost:3000. Configura las siguientes variables en el servidor y reinícialo para habilitar el registro y la firma.
-
-| Variable | Uso |
-| --- | --- |
-| OPERATOR_TOKEN | Clave compartida del equipo de mesa. Genera una con `openssl rand -hex 32`. |
-| STELLAR_SECRET | Llave secreta de una cuenta exclusiva de Stellar Testnet, financiada con Friendbot. |
-| DATABASE_PATH | Ruta al archivo SQLite. Por defecto se crea en data/navidad.sqlite. |
-| PORT | Puerto HTTP. El valor predeterminado es 3000. |
-
-Puedes crear y financiar la cuenta en [Stellar Lab](https://lab.stellar.org/) seleccionando **Testnet**. Guarda la llave secreta únicamente en el servidor. Sin la clave del equipo, el tablero funciona en modo lectura. Sin cuenta de Stellar, los aportes guardados quedan pendientes y se procesan al configurar la cuenta.
-
-## Operación en mesa
-
-1. Pulsa **Registrar aporte**, ingresa la clave del equipo y selecciona ciudad y categoría.
-2. Registra el importe recibido en bolivianos o la cantidad y descripción de los artículos. Para aportes mixtos, guarda un registro por categoría.
-3. El anonimato viene activado. Desactívalo solo cuando la persona autorice publicar su nombre. El detalle es público.
-4. El tablero muestra el aporte guardado y actualiza los comprobantes cada 15 segundos.
-
-## Comprobantes
-
-SQLite conserva el registro aunque Testnet se reinicie. Un procesador en serie firma y envía una transacción por aporte. Persiste el sobre firmado antes del envío para reintentar la misma transacción si falla la conexión. La operación manageData actualiza una única entrada de la cuenta. El memo hash queda asociado a cada transacción y compromete los datos del registro. El enlace en el tablero aparece después de confirmar el éxito en Horizon. La transacción acredita la publicación del registro. El equipo verifica la recepción física en mesa.
-
-Para reproducir el SHA-256 en hexadecimal, serializa con JSON.stringify el arreglo `[id, created, {city, category, units, description, name}]` de la respuesta de GET /api/donations, respetando ese orden, y calcula el hash de sus bytes UTF-8. Dinero se expresa en centavos y los artículos en unidades. El memo de Horizon representa esos mismos 32 bytes en base64.
-
-Para operar con voluntarios, sirve la app por HTTPS con **una instancia Node**, una cuenta de firma exclusiva y un volumen persistente para la base de datos. Haz copias con la herramienta de backup de SQLite. Tras un reinicio de Testnet, vuelve a financiar la cuenta. El historial local conserva los comprobantes previos aunque el explorador ya no los encuentre.
+El script `node scripts/deploy.js` usa OWNER_ADDRESS (dirección pública) y STELLAR_SECRET (secreto de una cuenta de despliegue financiada en Testnet) desde el entorno. Sube el WASM, inicializa el owner, verifica owner() y escribe testnet.json. La app web funciona sin ese secreto.

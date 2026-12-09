@@ -1,63 +1,89 @@
 import {createServer} from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
-import {mkdirSync, readFileSync} from 'node:fs'
-import {dirname, extname} from 'node:path'
-import {createHash, timingSafeEqual} from 'node:crypto'
+import {mkdirSync,readFileSync} from 'node:fs'
+import {dirname,extname} from 'node:path'
+import {Contract,Networks,StrKey,TransactionBuilder} from '@stellar/stellar-sdk'
+import {eventFeed} from './events.js'
 import {donation} from './donations.js'
-import {startAnchoring} from './anchor.js'
+import {cities,categories,read,prepare,submit,remote,address,u32,str} from './stellar.js'
 
-const path = process.env.DATABASE_PATH || 'data/navidad.sqlite'
-mkdirSync(dirname(path), {recursive:true})
-const db = new DatabaseSync(path)
-db.exec(`PRAGMA journal_mode=WAL;
-CREATE TABLE IF NOT EXISTS donations (
- id TEXT PRIMARY KEY, payload TEXT NOT NULL, digest TEXT NOT NULL, created TEXT NOT NULL,
- confirmed INTEGER NOT NULL DEFAULT 0, hash TEXT, envelope TEXT
-)`)
-const token = process.env.OPERATOR_TOKEN
-if (token && token.length < 16) throw Error('OPERATOR_TOKEN debe tener al menos 16 caracteres.')
-const sha = value => createHash('sha256').update(value).digest()
-const publicRow = row => ({id:row.id, ...JSON.parse(row.payload), created:row.created, digest:row.digest, hash:row.confirmed ? row.hash : null})
-const assets = new Map(['index.html','app.js','style.css','logo.png','anton.woff2'].map(file => ['/'+file,readFileSync(new URL('./public/'+file,import.meta.url))]))
-const types = {'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.png':'image/png','.woff2':'font/woff2'}
-startAnchoring(db, process.env.STELLAR_SECRET)
-createServer(async (req,res) => {
-  const url = new URL(req.url, 'http://localhost')
-  const json = (status, data) => {res.writeHead(status, {'Content-Type':'application/json','Cache-Control':'no-store'}); res.end(JSON.stringify(data))}
+const config=JSON.parse(readFileSync(new URL('./testnet.json',import.meta.url)))
+const contract=new Contract(config.contract)
+const path=process.env.DATABASE_PATH || 'data/navidad.sqlite'
+mkdirSync(dirname(path),{recursive:true})
+const db=new DatabaseSync(path)
+const list=eventFeed(db,config)
+const files=['index.html','app.js','wallet.js','style.css','logo.png','anton.woff2']
+const assets=new Map(files.map(file=>['/'+file,readFileSync(new URL('./public/'+file,import.meta.url))]))
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.png':'image/png','.woff2':'font/woff2'}
+async function body(req){
+  const chunks=[]
+  let size=0
+  for await(const part of req){
+    size+=part.length
+    if(size>30000)throw Error('Solicitud demasiado grande.')
+    chunks.push(part)
+  }
+  return JSON.parse(Buffer.concat(chunks).toString())
+}
+function wallet(value){
+  if(typeof value!=='string'||!StrKey.isValidEd25519PublicKey(value))throw Error('Dirección pública inválida.')
+  return value
+}
+function operation(input){
+  const pub=address(wallet(input.wallet))
+  if(input.action==='record'){
+    const d=donation(input)
+    return contract.call('record',pub,u32(cities.indexOf(d.city)),u32(categories.indexOf(d.category)),u32(d.units),str(d.name||''),str(d.description))
+  }
+  const target=address(wallet(input.organizer))
+  if(input.action==='revoke')return contract.call('revoke',target)
+  if(input.action==='grant' && cities.includes(input.city))return contract.call('grant',target,u32(cities.indexOf(input.city)))
+  throw Error('Operación inválida.')
+}
+createServer(async(req,res)=>{
+  const url=new URL(req.url,'http://localhost')
+  const json=(status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value))}
   res.setHeader('X-Content-Type-Options','nosniff')
   res.setHeader('Referrer-Policy','no-referrer')
   res.setHeader('Content-Security-Policy',"default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-  try {
-    if (req.method === 'GET' && url.pathname === '/api/donations') {
-      return json(200, db.prepare('SELECT * FROM donations ORDER BY rowid DESC').all().map(publicRow))
-    }
-    if (req.method === 'POST' && url.pathname === '/api/donations') {
-      if (!token) return json(503,{error:'El acceso del equipo está pendiente de configuración.'})
-      if (!timingSafeEqual(sha(req.headers.authorization || ''),sha('Bearer '+token))) return json(401,{error:'Revisa la clave del equipo.'})
-      let raw = ''
-      for await (const chunk of req) {
-        raw += chunk.toString('latin1')
-        if (raw.length > 4096) return json(413,{error:'El registro es demasiado largo.'})
+  try{
+    if(req.method==='GET'){
+      if(url.pathname==='/api/donations')return json(200,await list())
+      if(url.pathname==='/api/archive'){
+        const exists=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='donations'").get()
+        const rows=exists?db.prepare('SELECT payload,created FROM donations ORDER BY rowid DESC').all():[]
+        return json(200,rows.map(row=>({...JSON.parse(row.payload),created:row.created})))
       }
-      let id, payload
-      try {
-        const input = JSON.parse(Buffer.from(raw,'latin1').toString('utf8'))
-        id = input.id
-        if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) throw Error('Identificador inválido.')
-        payload = JSON.stringify(donation(input))
-      } catch (error) {return json(400,{error:error.message})}
-      const existing = db.prepare('SELECT * FROM donations WHERE id=?').get(id)
-      if (existing) return existing.payload === payload ? json(200,publicRow(existing)) : json(409,{error:'Ese comprobante ya corresponde a otro aporte.'})
-      const created = new Date().toISOString()
-      const digest = sha(JSON.stringify([id,created,JSON.parse(payload)])).toString('hex')
-      db.prepare('INSERT INTO donations(id,payload,digest,created) VALUES(?,?,?,?)').run(id,payload,digest,created)
-      return json(201,{id,digest})
+      if(url.pathname==='/api/config')return json(200,config)
+      if(url.pathname==='/api/role'){
+        const pub=wallet(url.searchParams.get('wallet'))
+        const owner=await read(config.contract,config.source,'owner')
+        const city=pub===owner?null:await read(config.contract,config.source,'city_of',address(pub))
+        return json(200,{owner:pub===owner,city:cities[city]||null})
+      }
+      if(url.pathname==='/api/status'){
+        const hash=url.searchParams.get('hash')
+        if(!/^[0-9a-f]{64}$/.test(hash))throw Error('Hash inválido.')
+        return json(200,{status:(await remote('getTransaction',{hash})).status})
+      }
+      const file=url.pathname==='/'?'/index.html':url.pathname
+      if(assets.has(file)){res.writeHead(200,{'Content-Type':types[extname(file)]});return res.end(assets.get(file))}
     }
-    const file = url.pathname === '/' ? '/index.html' : url.pathname
-    if (req.method === 'GET' && assets.has(file)) {
-      res.writeHead(200,{'Content-Type':types[extname(file)]})
-      return res.end(assets.get(file))
+    if(req.method==='POST' && url.pathname==='/api/prepare'){
+      const input=await body(req)
+      const tx=await prepare(wallet(input.wallet),operation(input))
+      return json(200,{xdr:tx.toXDR(),hash:tx.hash().toString('hex')})
     }
-    json(404,{error:'Página no encontrada.'})
-  } catch (error) {console.error(error.message); json(500,{error:'No se pudo completar la solicitud.'})}
-}).listen(Number(process.env.PORT || 3000), () => console.log('Colecta lista.'))
+    if(req.method==='POST' && url.pathname==='/api/submit'){
+      const {signed}=await body(req)
+      const tx=TransactionBuilder.fromXDR(signed,Networks.TESTNET)
+      const ops=tx.operations
+      if(ops.length!==1 || ops[0].type!=='invokeHostFunction' || ops[0].func.switch().name!=='hostFunctionTypeInvokeContract')throw Error('Invocación inválida.')
+      const call=ops[0].func.invokeContract()
+      if(!call.contractAddress().toXDR().equals(contract.address().toScAddress().toXDR()) || !['record','grant','revoke'].includes(call.functionName().toString()))throw Error('Contrato o función inválidos.')
+      return json(200,{hash:await submit(signed)})
+    }
+    return json(404,{error:'Ruta no encontrada.'})
+  }catch(error){console.error(error.message);json(400,{error:error.message})}
+}).listen(Number(process.env.PORT||3000),()=>console.log('Colecta Testnet lista.'))
