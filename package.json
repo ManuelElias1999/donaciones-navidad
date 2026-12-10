@@ -10,7 +10,8 @@
     "start": "node --env-file-if-exists=.env server.js",
     "test": "node --test",
     "build": "esbuild wallet-entry.js --bundle --platform=browser --format=esm --minify --outfile=public/wallet.js",
-    "prestart": "npm run build"
+    "prestart": "npm run build",
+    "build:vercel": "npm run build && node scripts/build-static.js"
   },
   "dependencies": {
     "@stellar/freighter-api": "^5.0.0",

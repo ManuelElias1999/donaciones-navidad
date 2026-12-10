@@ -18,7 +18,7 @@ const feeds=[eventFeed(db,config),eventFeed(db,items)]
 async function list(){
   return (await Promise.all(feeds.map(load=>load()))).flat().sort((a,b)=>b.created.localeCompare(a.created)||b.id-a.id)
 }
-const files=['index.html','app.js','wallet.js','style.css','logo.png','anton.woff2']
+const files=['index.html','app.js','network.js','wallet.js','style.css','logo.png','anton.woff2']
 const assets=new Map(files.map(file=>['/'+file,readFileSync(new URL('./public/'+file,import.meta.url))]))
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.png':'image/png','.woff2':'font/woff2'}
 async function body(req){

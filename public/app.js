@@ -1,3 +1,4 @@
+import {api,list} from './network.js'
 import {requestAccess,signTransaction,getNetwork,getAddress,isAllowed} from './wallet.js'
 const $ = selector => document.querySelector(selector)
 const form = $('#form')
@@ -50,9 +51,7 @@ function render() {
 async function refresh() {
   const current = ++version
   try {
-    const response = await fetch('/api/donations')
-    if (!response.ok) throw Error()
-    const data = await response.json()
+    const data = await list()
     if (current !== version) return
     entries = data
     render()
@@ -81,12 +80,6 @@ function updateFields() {
 fields.category.onchange = fields.anonymous.onchange = updateFields
 const network='Test SDF Network ; September 2015'
 const note=text=>{for(const id of ['#feedback','#admin-feedback'])$(id).textContent=text}
-async function api(path,data){
-  const response=await fetch('/api/'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})
-  const result=await response.json()
-  if(!response.ok)throw Error(result.error||'Error de conexión.')
-  return result
-}
 function controls(){
   const waiting=busy||Boolean(sessionStorage.getItem('navidad-pending'))
   $('#entry').disabled=waiting||!(role?.owner||role?.city)
